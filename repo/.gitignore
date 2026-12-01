@@ -1,0 +1,11 @@
+# Environnement local
+.venv/
+.env
+.vscode/
+
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Les fichiers de outputs/ (journal d'ingestion, rapport KPI, CSV) SONT versionnés : ils font partie du rendu.

@@ -1,0 +1,11 @@
+channel,orders,revenue,aov
+Direct,338,22655.0,67.03
+Organic Search,1772,104830.0,59.16
+Self-Referral,1633,111452.0,68.25
+Obfuscated,1453,91402.0,62.91
+Paid Search,48,3114.0,64.88
+Referral,84,4094.0,48.74
+Affiliate,2,167.0,83.5
+Social,4,84.0,21.0
+Email,23,1659.0,72.13
+Other,0,0.0,0.0
