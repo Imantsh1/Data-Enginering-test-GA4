@@ -1,7 +1,7 @@
 """Channel grouping rules (rules.py) — no BigQuery access."""
 import pytest
 
-from rules import CHANNEL_RULES, channel_sql_case, classify_channel, order_key_sql, param_sql, session_key_sql
+from repo.src.rules import CHANNEL_RULES, channel_sql_case, classify_channel, order_key_sql, param_sql, session_key_sql
 
 
 @pytest.mark.parametrize(

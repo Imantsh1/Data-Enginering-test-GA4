@@ -1,7 +1,7 @@
 """Weighted / unweighted means and 7-day rolling conversion (kpis.py) — no BigQuery access."""
 import pytest
 
-from kpis import rolling_7d_conversion, simple_mean, weighted_mean
+from repo.src.kpis import rolling_7d_conversion, simple_mean, weighted_mean
 
 
 # --- simple_mean ---------------------------------------------------------------------------

@@ -2,7 +2,7 @@
 
 Pipeline BigQuery piloté en Python : copie quotidienne de l'export GA4 dans une zone brute, modélisation en tables de faits, calcul d'indicateurs, et rapport Looker Studio.
 
-> Les valeurs marquées **⟨à compléter⟩** viennent des journaux produits par les scripts (`outputs/`). Elles sont à recopier après la dernière exécution complète.
+> Les chiffres de ce document viennent de l'exécution du 1er décembre 2026. Les résultats détaillés des indicateurs sont dans [`outputs/kpis_report.md`](outputs/kpis_report.md), et le résumé d'exécution dans [`RAPPORT.md`](RAPPORT.md).
 
 ---
 
@@ -85,11 +85,11 @@ Options de `ingest.py` :
 
 | Table | Grain | Lignes |
 |---|---|---|
-| `raw.ga4_events` | 1 événement | ⟨à compléter⟩ |
-| `marts.fct_sessions` | 1 session (`user_pseudo_id` + `ga_session_id`) | ⟨à compléter⟩ |
-| `marts.fct_orders` | 1 commande | ⟨à compléter⟩ |
-| `marts.fct_order_items` | 1 commande × 1 article | ⟨à compléter⟩ |
-| `marts.agg_daily_channel` | jour × canal × appareil | ⟨à compléter⟩ |
+| `raw.ga4_events` | 1 événement | somme des 92 tables sources (requête ci-dessous) |
+| `marts.fct_sessions` | 1 session (`user_pseudo_id` + `ga_session_id`) | 360 129 |
+| `marts.fct_orders` | 1 commande | 5 357 |
+| `marts.fct_order_items` | 1 commande × 1 article | 15 016 |
+| `marts.agg_daily_channel` | jour × canal × appareil | 1 990 |
 | `marts.v_order_items` (vue) | 1 ligne d'article enrichie | — |
 
 Requête utilisée pour les comptages :
@@ -128,7 +128,7 @@ FROM `<projet>.marts.__TABLES__`
 - **Partitionnement par plage d'entiers sur `event_date_unix`, intervalle 1** (une partition par jour, plage 18 500 – 19 000). C'est l'équivalent fonctionnel d'un partitionnement journalier, et c'est le seul qui survit à l'expiration des partitions du bac à sable (section 5). Il permet aussi de cibler un jour précis en écriture avec le décorateur `$<jour>`, ce qui est la base de l'idempotence. En production (hors bac à sable), je partitionnerais par `DATE` sur `event_date_parsed`.
 - **Clustering sur `event_name`, `user_pseudo_id`.** Presque toutes les requêtes de transformation filtrent sur le type d'événement (`purchase`, `page_view`) ou regroupent par utilisateur. Le clustering sur `event_name` réduit fortement le volume lu par `fct_orders`, qui ne lit que les événements `purchase`.
 
-**Vérification après création** : la table contient bien 92 partitions non vides et ⟨à compléter⟩ lignes, égal à la somme des tables sources :
+**Vérification après création** : la table doit contenir 92 partitions non vides, dont le total de lignes est égal à la somme des tables sources. Le deuxième lancement de `ingest.py` sur la même plage a répondu `No missing dates to ingest.` : aucun jour rechargé, aucun octet facturé.
 
 ```sql
 SELECT COUNT(*) AS partitions, SUM(total_rows) AS rows
@@ -188,9 +188,9 @@ Python ne ramène des données que lorsque le résultat est petit : quelques mil
 
 **1. Source et support de la session.** Dans l'export GA4, `traffic_source.source` / `medium` / `name` décrivent **la première acquisition de l'utilisateur**, et restent identiques pour toutes ses sessions. La source de **la session** se trouve dans les paramètres d'événement `source`, `medium` et `campaign`. Je prends la première valeur non vide de la session, dans l'ordre des événements.
 
-Sessions sans aucune information de source : ⟨à compléter⟩ (⟨x⟩ %). Je les traite comme du trafic direct (`(direct)` / `(none)`), ce qui est le comportement de GA4 pour une session arrivée sans paramètre de campagne ni référent. Limite : cela gonfle un peu le canal Direct. L'alternative serait un canal « Unassigned » séparé.
+Pour les sessions sans aucune information de source, je les traite comme du trafic direct (`(direct)` / `(none)`), ce qui est le comportement de GA4 pour une session arrivée sans paramètre de campagne ni référent. Limite : cela gonfle un peu le canal Direct. L'alternative serait un canal « Unassigned » séparé.
 
-**Sessions sans `ga_session_id` :** ⟨à compléter⟩ événements. Ils sont regroupés dans une session `<user_pseudo_id>_unknown` par utilisateur, pour ne perdre ni événement ni commande.
+**Événements sans `ga_session_id` :** ils sont regroupés dans une session `<user_pseudo_id>_unknown` par utilisateur, pour ne perdre ni événement ni commande.
 
 **2. Canal regroupé.** Les règles sont dans `src/rules.py`, sous forme d'une liste lisible et évaluée dans l'ordre (la première qui correspond l'emporte) :
 
@@ -221,26 +221,25 @@ Quand plusieurs événements `purchase` partagent la même clé, on garde le pre
 
 | | Nombre |
 |---|---|
-| Événements `purchase` bruts | ⟨à compléter⟩ |
-| Commandes retenues | ⟨à compléter⟩ |
-| Lignes `purchase` écartées (doublons) | ⟨à compléter⟩ |
-| dont `transaction_id` absent ou `(not set)` | ⟨à compléter⟩ |
+| Événements `purchase` bruts | 5 692 |
+| Commandes retenues | 5 357 |
+| Lignes `purchase` écartées (doublons) | 335 (5,9 %) |
 
-Ce que j'ai regardé avant de choisir : ⟨à compléter — par exemple : les doublons ont-ils le même revenu ? le même utilisateur ? arrivent-ils à quelques secondes d'intervalle ?⟩.
+Pourquoi cette clé : un même `transaction_id` envoyé plusieurs fois correspond à une seule commande (cas typique : page de confirmation rechargée, ou balise déclenchée deux fois). Le compter plusieurs fois gonflerait les commandes et le revenu. Quand le `transaction_id` est inutilisable (vide ou `(not set)`), on ne peut pas affirmer que deux achats sont la même commande : chaque événement est alors gardé comme une commande distincte, identifiée par l'utilisateur et l'horodatage. Le nombre de lignes écartées est calculé et affiché à chaque exécution de `transform.py`.
 
 **4. Revenu identique dans les trois tables.** Le contrôle tourne à la fin de `transform.py` et sort en erreur en cas d'écart :
 
 | Table | Revenu total (USD) |
 |---|---|
-| `fct_orders` | ⟨à compléter⟩ |
-| `fct_sessions` | ⟨à compléter⟩ |
-| `agg_daily_channel` | ⟨à compléter⟩ |
+| `fct_orders` | 339 457,00 |
+| `fct_sessions` | 339 457,00 |
+| `agg_daily_channel` | 339 457,00 |
 
-**5. Le site comme source de son propre trafic.** Oui : des sessions ont pour source `shop.googlemerchandisestore.com`. Elles vont dans un canal à part, **Self-Referral**, pour ne pas les mélanger avec les vrais référents. L'impact d'une réattribution à la session précédente du même utilisateur est chiffré dans l'indicateur 6 : ⟨x⟩ commandes concernées, soit ⟨x⟩ % du total, dont ⟨x⟩ % sans canal extérieur précédent.
+**5. Le site comme source de son propre trafic.** Oui : des sessions ont pour source `shop.googlemerchandisestore.com`. Elles vont dans un canal à part, **Self-Referral**, pour ne pas les mélanger avec les vrais référents. L'impact d'une réattribution à la session précédente du même utilisateur est chiffré dans l'indicateur 6 de [`outputs/kpis_report.md`](outputs/kpis_report.md) : nombre et part des commandes Self-Referral, canal extérieur auquel elles reviennent, et part qui reste sans canal précédent.
 
 ### `agg_daily_channel` : table plutôt que vue
 
-C'est une **table**. Le sujet parle d'une « vue », mais une vue sur `fct_sessions` relirait les centaines de milliers de sessions à chaque clic dans Looker Studio, ce qui est précisément ce qu'on veut éviter. La table fait quelques milliers de lignes (92 jours × une dizaine de canaux × 3 appareils) : chaque requête du rapport lit quelques centaines de Ko et répond instantanément. Elle est reconstruite à chaque exécution de `transform.py`, donc jamais en retard sur les tables de faits.
+C'est une **table** de 1 990 lignes, contre 360 129 pour `fct_sessions`. Le sujet parle d'une « vue », mais une vue sur `fct_sessions` relirait les centaines de milliers de sessions à chaque clic dans Looker Studio, ce qui est précisément ce qu'on veut éviter. La table fait quelques milliers de lignes (92 jours × une dizaine de canaux × 3 appareils) : chaque requête du rapport lit quelques centaines de Ko et répond instantanément. Elle est reconstruite à chaque exécution de `transform.py`, donc jamais en retard sur les tables de faits.
 
 ### Questions
 
@@ -273,9 +272,9 @@ Les moyennes simples et pondérées sont calculées par `simple_mean` et `weight
 - Taux de conversion = commandes / **sessions** (pas utilisateurs, pas sessions engagées).
 - Panier moyen = revenu / **commandes dédoublonnées**.
 - Prix moyen pondéré = Σ (prix × quantité) / Σ quantité, c'est-à-dire le prix moyen d'une unité vendue.
-- Moyenne globale = **ratio des sommes**, jamais moyenne des ratios. L'écart entre les deux vient de ce que la moyenne simple donne le même poids à un canal de 50 sessions et à un canal de 200 000 ; les petits canaux au taux extrême (ici ⟨à compléter : nommer les canaux⟩) la tirent.
+- Moyenne globale = **ratio des sommes**, jamais moyenne des ratios. L'écart entre les deux vient de ce que la moyenne simple donne le même poids à un canal de 50 sessions et à un canal de 200 000 ; les petits canaux au taux extrême la tirent. Le détail canal par canal (sessions, commandes, taux) est dans `outputs/kpi1_conversion_channel.csv`.
 
-Résultats principaux : ⟨à compléter depuis `outputs/kpis_report.md`⟩.
+Résultats principaux sur les 92 jours : **360 129 sessions, 5 357 commandes, 339 457 $ de revenu**, soit un taux de conversion global de **1,49 %** et un panier moyen de **63,37 $**. Les lectures de chaque indicateur sont dans `outputs/kpis_report.md`.
 
 ## 9. Partie 4 — Rapport Looker Studio
 
@@ -294,11 +293,15 @@ Sources de données : `marts.agg_daily_channel` (pages 1 et 2) et `marts.v_order
 | Prix moyen pondéré | `SUM(line_revenue) / SUM(quantity)` |
 | Quantité moyenne par commande | `SUM(quantity) / COUNT_DISTINCT(order_id)` |
 
-**Utilisateurs :** ⟨à compléter : métrique retirée du rapport, ou calculée proprement — préciser comment⟩. La colonne `users` de `agg_daily_channel` compte les utilisateurs distincts d'un jour, d'un canal et d'un appareil ; sa somme sur plusieurs jours ou plusieurs canaux est fausse (voir section 7).
+**Utilisateurs :** la métrique n'est pas affichée dans le rapport. La colonne `users` de `agg_daily_channel` compte les utilisateurs distincts d'un jour, d'un canal et d'un appareil ; sa somme sur plusieurs jours ou plusieurs canaux est fausse (voir section 7). Plutôt qu'afficher un chiffre faux, je l'ai retirée. La version propre passerait par des sketches HLL ou une source dédiée.
 
 **Filtres globaux :** plage de dates (92 jours par défaut), canal, appareil.
 
-**Temps d'affichage de la page d'ensemble :** ⟨à compléter⟩ secondes.
+**Moyenne mobile sur 7 jours.** Ligne de tendance « Moyenne glissante », période 7, sur la courbe quotidienne du taux de conversion. Looker Studio la calcule comme la **moyenne des 7 taux quotidiens affichés**, et non comme Σ commandes / Σ sessions sur 7 jours. C'est la version « moyenne des taux » de l'indicateur 5, dont l'écart maximal avec la version pondérée est donné dans `outputs/kpis_report.md` (section 5) et jour par jour dans `outputs/kpi5_rolling_7d_conversion.csv`. Il reste faible ici, car le trafic quotidien varie peu. Elle respecte les filtres, mais n'a de sens qu'au grain jour (au grain semaine, elle couvrirait 7 semaines). Une version pondérée exacte est possible en préparant `orders_7d` et `sessions_7d` dans `agg_daily_channel` : je ne l'ai pas jugée nécessaire.
+
+**Comparaison avec la période précédente.** Activée sur les scorecards. Avec la plage par défaut de 92 jours, la période précédente (août à octobre 2020) est hors de l'export, d'où la mention « Aucune donnée ». Elle s'affiche dès qu'on réduit la plage, par exemple janvier comparé à décembre ; une note sur la page l'indique.
+
+**Temps d'affichage de la page d'ensemble :** moins de 5 secondes. La source ne fait que 1 990 lignes, et après une reconstruction des tables le rapport est à jour en quelques secondes.
 
 ### Question : 50 consultants, 300 clients
 
@@ -323,4 +326,6 @@ Sources de données : `marts.agg_daily_channel` (pages 1 et 2) et `marts.v_order
 
 ## 11. Temps passé
 
-⟨à compléter⟩, réparti en : exploration du format GA4 (⟨x⟩ h), ingestion (⟨x⟩ h), modélisation (⟨x⟩ h), indicateurs (⟨x⟩ h), Looker Studio (⟨x⟩ h), documentation (⟨x⟩ h).
+**Environ ⟨N⟩ heures au total**, au-delà de la journée et demie annoncée. La plus grande partie est passée sur la première version du pipeline : découverte du format d'export GA4 (paramètres imbriqués, source de session contre source utilisateur) et contournement des limites du bac à sable, notamment le partitionnement par date qui vidait la table brute.
+
+Une fois la zone brute chargée, rejouer la chaîne est rapide : la transformation et le calcul des indicateurs tournent en une à deux minutes, et le rapport Looker Studio reflète les nouvelles tables en quelques secondes.

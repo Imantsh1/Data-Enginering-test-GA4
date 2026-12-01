@@ -12,7 +12,7 @@ DS = f"{config.PROJECT_ID}.{config.MARTS_DATASET}"
 logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(levelname)s | %(message)s")
 
 
-# --- Pure Python functions (tested offline) ---
+# ---  Python functions (tested offline) ---
 
 def simple_mean(values: list[float]) -> float:
     return sum(values) / len(values) if values else 0.0

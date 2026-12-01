@@ -3,7 +3,7 @@ from datetime import date
 
 import pytest
 
-from ingest import compute_missing_dates, date_range, from_unix_day, to_unix_day
+from repo.src.ingest import compute_missing_dates, date_range, from_unix_day, to_unix_day
 
 
 def test_date_range_is_inclusive_and_formatted():
